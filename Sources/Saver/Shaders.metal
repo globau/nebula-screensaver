@@ -233,6 +233,11 @@ struct Point {
     Field filigree;
 };
 
+static bool inFiligreePatch(Point p) {
+    return p.region.x > 0.52;
+}
+
+// the filigree field is only fetched inside filigree patches
 static Point samplePoint(float3 p, float3 dir, texture3d<float> noise, texture3d<float> sheet) {
     Point o;
     o.region = noise.sample(noiseSampler, p / regionTile + 0.31).rg;
@@ -241,9 +246,7 @@ static Point samplePoint(float3 p, float3 dir, texture3d<float> noise, texture3d
     o.detail = noise.sample(noiseSampler, pw / detailTile + 0.77).rg;
     // small scale wrinkles shift the shell level rather than the sample position
     o.shell = sampleField(sheet, pw / shellTile, shellTile, dir, 0.15, (o.detail.x - 0.5) * 0.015);
-    // outside filigree patches the fetch is skipped; a far value means no crossing is found
-    o.filigree = o.region.x > 0.52 ? sampleField(sheet, pw / filigreeTile + 0.43, filigreeTile, dir, 0.05, 0)
-                                   : Field{ 10.0, 1.0, 0.0 };
+    if (inFiligreePatch(o)) o.filigree = sampleField(sheet, pw / filigreeTile + 0.43, filigreeTile, dir, 0.05, 0);
     return o;
 }
 
@@ -309,7 +312,8 @@ fragment NebulaOut nebulaFragment(FullscreenOut in [[stage_in]],
         }
 
         // fine filigree in patches, gold and red
-        if (next.region.x > 0.52 && !groupMissed(last.filigree, next.filigree, filigree, filigreeCount, footprint)) {
+        // both ends need the field; a patch's entry step is skipped, where the mask is near zero
+        if (inFiligreePatch(last) && inFiligreePatch(next) && !groupMissed(last.filigree, next.filigree, filigree, filigreeCount, footprint)) {
             float filigreeMask = smoothstep(0.52, 0.75, next.region.x) * (0.4 + next.detail.x);
             float3 filigreeColour = mix(ember, gold, smoothstep(0.35, 0.65, next.detail.y));
             float3 fil = 0;

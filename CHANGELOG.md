@@ -3,6 +3,7 @@
 ## v4
 
 - Fixed a possible hitch when the GPU falls behind: the screensaver now skips a frame instead of waiting.
+- Fixed a subtle rendering error where rays enter the gold and red filigree.
 
 ## v3
 
