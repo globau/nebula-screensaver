@@ -69,8 +69,8 @@ snapshot: harness
 	$(HARNESS)/Contents/MacOS/NebulaHarness --snapshot $(BUILD)/snapshot.png --time $(or $(TIME),60) --size $(or $(SIZE),2880x1800) --scale $(or $(SCALE),2) --seed $(or $(SEED),1)
 
 profile: harness
-	@/bin/zsh Scripts/profile.zsh "$(HARNESS)/Contents/MacOS/NebulaHarness" "$(BUILD)/profiles" \
-		"$(or $(SIZE),2880x1800)" "$(or $(SCALE),2)" "$(or $(SEED),1)" "$(or $(TIME),60)" \
+	@/bin/zsh Scripts/profile.zsh "$(HARNESS)/Contents/MacOS/NebulaHarness" "$(BUILD)/profiles" "$(BUILD)/profile-base" \
+		"$(or $(BASE),HEAD)" "$(or $(PAIRS),2)" "$(or $(SIZE),2880x1800)" "$(or $(SCALE),2)" "$(or $(SEED),1)" "$(or $(TIME),60)" \
 		"$(or $(WARMUP),30)" "$(or $(SAMPLES),30)" "$(or $(BASELINE_SAMPLES),10)" "$(or $(INTERVAL),2000)"
 
 timings: harness

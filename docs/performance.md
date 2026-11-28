@@ -21,18 +21,24 @@ Renders the 60 frames before `TIME` offscreen, so temporal history converges, wr
 ### Power: `make profile`
 
 ```sh
-make profile
+make profile                 # working tree against HEAD
+make profile BASE=v3         # working tree against another revision
+make profile BASE=none       # a single profile of the working tree
 ```
 
-Run it from Terminal: `powermetrics` needs `sudo`, which is authenticated interactively before sampling starts.  It cannot run from a non-interactive shell.
+Run it from Terminal, with the Mac left idle: `powermetrics` needs `sudo`, which is authenticated interactively once, before any measuring, and kept alive for the whole session.  It cannot run from a non-interactive shell.  The Mac is kept awake while it runs.
 
-By default it samples a 20-second idle baseline, warms the renderer for 30 seconds, then measures 60 seconds of offscreen rendering paced at 30 fps: 2880x1800 pixels, 2x scale, seed 1, flight time 60-120 seconds.  The render target uses private storage and one frame in flight, so window presentation and compositor costs are excluded.  The CPU, GPU and combined readings cover the system's processors, not total machine or display power.
+It is an A/B comparison.  The base revision is exported with `git archive` into `build/profile-base/<commit>/` and built there (cached per commit), so the working tree is never touched; the working tree is built as usual.  It then alternates profiles of the two builds, base, change, change, base and so on, so steady drift in background load and temperature cancels out.  It refuses to run when the working tree's `Sources`, `Resources` and `Makefile` match the base.  The base is built with its own Makefile and harness, so it must be recent enough to have the profiling support.
 
-Overrides: `SIZE`, `SCALE`, `SEED`, `TIME` (flight time at the start of measurement, at least `WARMUP`), `WARMUP` (seconds), `SAMPLES` and `BASELINE_SAMPLES` (defaults 30 and 10), and `INTERVAL` (milliseconds, default 2000).  Rendering lasts `SAMPLES * INTERVAL / 1000` seconds.
+Each profile samples a 20-second idle baseline, warms the renderer for 30 seconds, then measures 60 seconds of offscreen rendering paced at 30 fps: 2880x1800 pixels, 2x scale, seed 1, flight time 60-120 seconds.  The render target uses private storage and one frame in flight, so window presentation and compositor costs are excluded.  The CPU, GPU and combined readings cover the system's processors, not total machine or display power.  With the default two pairs a session takes about 7.5 minutes.
 
-Each run creates a directory under `build/profiles/` holding the raw `baseline.txt` and `power.txt` samples, settings, source and executable hashes, frame-rate statistics and `summary.txt`.  A run fails if samples are incomplete or the frame rate falls below 98% of the target.
+Overrides: `BASE` (default `HEAD`), `PAIRS` (default 2), `SIZE`, `SCALE`, `SEED`, `TIME` (flight time at the start of measurement, at least `WARMUP`), `WARMUP` (seconds), `SAMPLES` and `BASELINE_SAMPLES` (defaults 30 and 10), and `INTERVAL` (milliseconds, default 2000).  Rendering lasts `SAMPLES * INTERVAL / 1000` seconds per profile.
 
-The figure to compare is the GPU increase over baseline.  Treat CPU and combined increases with care: background activity during the baseline (a CPU baseline above the rendering reading, say) makes them meaningless for that run.
+The report at the end, also saved as `report.txt`, lists every profile's increase over its idle baseline with its frame rate and GPU frequency residency, then each build's mean and the spread between its runs, then the GPU delta and whether it is larger than that spread.  A delta within the spread is noise: run more pairs before concluding anything.
+
+Each session creates a directory under `build/profiles/` with `session.txt` and one subdirectory per profile holding the raw `baseline.txt` and `power.txt` samples, settings, source and executable hashes, frame-rate statistics and `summary.txt`.  A profile fails if samples are incomplete or the frame rate falls below 98% of the target.
+
+The figure to compare is the GPU increase over baseline.  Treat CPU and combined increases with care: background activity during a baseline (a CPU baseline above the rendering reading, say) makes them meaningless for that profile.
 
 ### Per-pass timings: `make timings`
 
@@ -59,20 +65,14 @@ At 30 fps the GPU governor does not idle the GPU after each frame: it lowers the
 - Cache misses cost more cycles at full clock than at the saver's clock, so memory-access fixes look better in snapshots than they are in power.  Arithmetic changes track power reasonably, but confirm them with `make profile` all the same.
 - Once the GPU spends most of its time at the floor, further savings come only from fewer active cycles there, with diminishing returns per millisecond.
 
-`power.txt` records GPU frequency residency for each sample.  Read it alongside the summary: a change that moves residency towards 338 MHz, or lowers active residency at the floor, is a real saving.
+The report shows the average GPU active residency, active frequency and share of time at the lowest frequency for each profile, from the residency `powermetrics` records in `power.txt`.  A change that moves residency towards the floor, or lowers active residency at the floor, is a real saving.
 
 ## Comparing two variants
 
-1. Build the baseline and the candidate into separate copies of the harness bundle, for example `build/exp/A.app` and `build/exp/B.app`.  Shaders compile at runtime from `Contents/Resources/Shaders.metal`, so a shader-only variant just needs that file replaced; Swift changes need a rebuilt binary.
+1. For snapshot screening, build the baseline and the candidate into separate copies of the harness bundle, for example `build/exp/A.app` and `build/exp/B.app`.  Shaders compile at runtime from `Contents/Resources/Shaders.metal`, so a shader-only variant just needs that file replaced; Swift changes need a rebuilt binary.
 2. Screen with unpaced snapshots, interleaving the two builds and repeating each.  Cover the intro and steady flight across several seeds: seed 1 at 8 s and 60 s, seed 3 at 75 s and seed 5 at 120 s.  Snapshot timings are consistent to about 0.5 ms.
 3. Compare the decoded RGB pixels of each pair, not file sizes or impressions.  Report the changed-pixel count and the largest difference, or the mean difference and PSNR for intended changes, and inspect amplified-difference crops.  Watch anything that changes edges live as well: some artefacts, such as block structure along approaching edges, show only in motion.
-4. Confirm with alternating power runs started from Terminal, with the Mac left idle:
-
-```sh
-caffeinate -i zsh -c 'for a in A B A B; do /bin/zsh Scripts/profile.zsh build/exp/$a.app/Contents/MacOS/NebulaHarness build/profiles/$a 2880x1800 2 1 60 30 30 10 2000; done'
-```
-
-Four runs take about 7.5 minutes.  Alternating cancels drift in background load and temperature; only compare runs from the same session.
+4. Confirm with `make profile`, run from Terminal with the change in the working tree and the base committed.  Only compare profiles from the same session.
 
 The unsandboxed shell has a different `$TMPDIR` from the sandboxed one, so keep generated files in the project or the scratchpad.
 
