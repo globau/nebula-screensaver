@@ -1,5 +1,9 @@
 # Changelog
 
+## v4
+
+- Fixed a possible hitch when the GPU falls behind: the screensaver now skips a frame instead of waiting.
+
 ## v3
 
 - With several displays, only the main one (the one with the menu bar) shows the nebula; the others stay black.

@@ -7,6 +7,7 @@ final class NebulaView: ScreenSaverView {
     private var renderer: Renderer?
     private var link: CADisplayLink?
     private var lastTimestamp: CFTimeInterval?
+    private var unpresentedDrawables = 0
     private var stopObserver: NSObjectProtocol?
 
     // when false, only the primary screen (the one with the menu bar) renders; the others stay black
@@ -111,12 +112,18 @@ final class NebulaView: ScreenSaverView {
 
     @objc private func tick(_ link: CADisplayLink) {
         guard let renderer, let metalLayer, let context = MetalContext.shared else { return }
+        // one drawable stays on screen; acquiring beyond the rest would block the main thread
+        guard unpresentedDrawables < metalLayer.maximumDrawableCount - 1 else { return }
         let now = link.targetTimestamp
         renderer.advance(by: lastTimestamp.map { min(max(now - $0, 0), 0.1) } ?? 1.0 / Double(Tuning.frameRate))
         lastTimestamp = now
 
-        guard let drawable = metalLayer.nextDrawable(),
-              let commandBuffer = context.queue.makeCommandBuffer() else { return }
+        guard let commandBuffer = context.queue.makeCommandBuffer(),
+              let drawable = metalLayer.nextDrawable() else { return }
+        unpresentedDrawables += 1
+        drawable.addPresentedHandler { [weak self] _ in
+            DispatchQueue.main.async { self?.unpresentedDrawables -= 1 }
+        }
         renderer.encode(into: commandBuffer, target: drawable.texture)
         commandBuffer.present(drawable)
         commandBuffer.commit()
