@@ -94,29 +94,162 @@ func reportGPUTime(renderer: Renderer, context: MetalContext, target: MTLTexture
     print(String(format: "gpu time: %.2f ms/frame (%dx%d)", total / Double(frames) * 1000, target.width, target.height))
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSOpenSavePanelDelegate {
     private var window: NSWindow?
+    private var seed = UInt64.random(in: .min ... .max)
+    private var recording = RecordSettings(seed: 0, duration: 60, width: 2880, height: 1800, scale: 2)
+    private var recordFields: (seed: NSTextField, duration: NSTextField, width: NSTextField, height: NSTextField)?
+    private var isRecording = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let frame = NSRect(x: 0, y: 0, width: 1280, height: 720)
-        let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .resizable, .miniaturizable],
+        NSApp.mainMenu = makeMenu()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 720),
+                              styleMask: [.titled, .closable, .resizable, .miniaturizable],
                               backing: .buffered, defer: false)
-        window.title = "Nebula"
-        guard let view = NebulaView(frame: frame, isPreview: false) else { NSApp.terminate(nil); return }
-        view.rendersOnAllScreens = true
-        window.contentView = view
         window.center()
-        window.makeKeyAndOrderFront(nil)
-        view.startAnimation()
         self.window = window
+        startFlight()
+        window.makeKeyAndOrderFront(nil)
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == 53 { NSApp.terminate(nil) }
+            if event.keyCode == 53, event.window === self.window, self.window?.attachedSheet == nil { NSApp.terminate(nil) }
             return event
         }
         NSApp.activate()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool { !isRecording }
+
+    private func makeMenu() -> NSMenu {
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = menu
+            return item
+        }
+        func item(_ title: String, _ action: Selector, _ key: String) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = self
+            return item
+        }
+        let main = NSMenu()
+        main.addItem(submenu("Nebula", [
+            NSMenuItem(title: "Quit Nebula", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"),
+        ]))
+        main.addItem(submenu("Flight", [
+            item("New Flight", #selector(newFlight(_:)), "n"),
+            item("Restart Flight", #selector(restartFlight(_:)), "r"),
+        ]))
+        main.addItem(submenu("Record", [item("Render Video...", #selector(renderVideo(_:)), "e")]))
+        return main
+    }
+
+    private func startFlight() {
+        guard let window else { return }
+        (window.contentView as? NebulaView)?.stopAnimation()
+        guard let view = NebulaView(frame: window.contentLayoutRect, isPreview: false) else { NSApp.terminate(nil); return }
+        view.seed = seed
+        view.rendersOnAllScreens = true
+        window.contentView = view
+        window.title = "Nebula"
+        view.startAnimation()
+        print("seed: \(seed)")
+    }
+
+    @objc private func newFlight(_ sender: Any?) {
+        seed = .random(in: .min ... .max)
+        startFlight()
+    }
+
+    @objc private func restartFlight(_ sender: Any?) {
+        startFlight()
+    }
+
+    // a save panel with the recording settings as its accessory, checked before it closes
+    @objc private func renderVideo(_ sender: Any?) {
+        guard let window else { return }
+        func field(_ value: String, width: CGFloat) -> NSTextField {
+            let field = NSTextField(string: value)
+            field.widthAnchor.constraint(equalToConstant: width).isActive = true
+            return field
+        }
+        let fields = (seed: field(String(seed), width: 190), duration: field(String(format: "%g", recording.duration), width: 70),
+                      width: field(String(recording.width), width: 70), height: field(String(recording.height), width: 70))
+        let size = NSStackView(views: [fields.width, NSTextField(labelWithString: "x"), fields.height])
+        let grid = NSGridView(views: [
+            [NSTextField(labelWithString: "Seed:"), fields.seed],
+            [NSTextField(labelWithString: "Duration (seconds):"), fields.duration],
+            [NSTextField(labelWithString: "Size (pixels, at 2x):"), size],
+        ])
+        grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        let accessory = NSView()
+        accessory.addSubview(grid)
+        NSLayoutConstraint.activate([
+            grid.topAnchor.constraint(equalTo: accessory.topAnchor, constant: 12),
+            grid.bottomAnchor.constraint(equalTo: accessory.bottomAnchor, constant: -12),
+            grid.centerXAnchor.constraint(equalTo: accessory.centerXAnchor),
+            grid.leadingAnchor.constraint(greaterThanOrEqualTo: accessory.leadingAnchor, constant: 20),
+        ])
+        recordFields = fields
+
+        let panel = NSSavePanel()
+        panel.title = "Render Video"
+        panel.prompt = "Render"
+        panel.allowedContentTypes = [.quickTimeMovie, .mpeg4Movie]
+        panel.nameFieldStringValue = "nebula-\(seed).mov"
+        panel.accessoryView = accessory
+        panel.delegate = self
+        panel.beginSheetModal(for: window) { response in
+            self.recordFields = nil
+            guard response == .OK, let url = panel.url else { return }
+            self.record(to: url)
+        }
+    }
+
+    func panel(_ sender: Any, validate url: URL) throws {
+        guard let fields = recordFields else { return }
+        func value<T: LosslessStringConvertible>(_ field: NSTextField) -> T? {
+            T(field.stringValue.trimmingCharacters(in: .whitespaces))
+        }
+        guard let seed: UInt64 = value(fields.seed), let duration: Double = value(fields.duration),
+              let width: Int = value(fields.width), let height: Int = value(fields.height),
+              duration.isFinite, duration >= 1, width > 0, height > 0, width.isMultiple(of: 2), height.isMultiple(of: 2) else {
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFormattingError, userInfo: [
+                NSLocalizedDescriptionKey: "The seed must be a whole number, the duration at least one second, "
+                    + "and the width and height positive even numbers.",
+            ])
+        }
+        recording = RecordSettings(seed: seed, duration: duration, width: width, height: height, scale: 2)
+    }
+
+    // the window's flight is paused while rendering so the two do not compete for the gpu
+    private func record(to url: URL) {
+        let settings = recording
+        let view = window?.contentView as? NebulaView
+        view?.stopAnimation()
+        isRecording = true
+        print("rendering seed \(settings.seed), \(String(format: "%g", settings.duration)) s at \(settings.width)x\(settings.height), to \(url.path)")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result {
+                try recordVideo(settings, to: url) { percent in
+                    DispatchQueue.main.async { self.window?.title = "Nebula - rendering \(percent)%" }
+                }
+            }
+            DispatchQueue.main.async {
+                self.isRecording = false
+                self.window?.title = "Nebula"
+                switch result {
+                case .success: print("wrote \(url.path)")
+                case .failure(let error): FileHandle.standardError.write(Data("recording failed: \(error)\n".utf8))
+                }
+                view?.startAnimation()
+            }
+        }
+    }
 }
 
 let options = Options(Array(CommandLine.arguments.dropFirst()))
@@ -139,14 +272,9 @@ if let path = options.profile ?? options.timings {
     exit(0)
 }
 
+setvbuf(stdout, nil, _IOLBF, 0)
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-let appMenu = NSMenu()
-appMenu.addItem(withTitle: "Quit Nebula", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-let appMenuItem = NSMenuItem()
-appMenuItem.submenu = appMenu
-app.mainMenu = NSMenu()
-app.mainMenu?.addItem(appMenuItem)
 app.setActivationPolicy(.regular)
 app.run()

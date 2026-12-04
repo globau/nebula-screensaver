@@ -12,6 +12,8 @@ final class NebulaView: ScreenSaverView {
 
     // when false, only the primary screen (the one with the menu bar) renders; the others stay black
     var rendersOnAllScreens = false
+    // each launch gets its own flight unless the seed is set before the animation starts
+    var seed = UInt64.random(in: .min ... .max)
 
     private var metalLayer: CAMetalLayer? { layer as? CAMetalLayer }
 
@@ -67,8 +69,7 @@ final class NebulaView: ScreenSaverView {
         super.startAnimation()
         guard link == nil else { return }
         if renderer == nil, isPreview || rendersOnAllScreens || isOnPrimaryScreen, let context = MetalContext.shared {
-            // each launch gets its own flight
-            renderer = Renderer(context: context, seed: UInt64.random(in: .min ... .max))
+            renderer = Renderer(context: context, seed: seed)
         }
         guard renderer != nil else { return }
         updateDrawableSize()

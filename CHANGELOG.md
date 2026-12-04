@@ -1,5 +1,9 @@
 # Changelog
 
+## v5
+
+- Internal changes to support recording videos of the flight; the screensaver itself is unchanged.
+
 ## v4
 
 - Fixed a possible hitch when the GPU falls behind: the screensaver now skips a frame instead of waiting.
