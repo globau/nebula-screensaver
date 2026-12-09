@@ -15,6 +15,8 @@ struct Options {
     var scale: Float = 2
     // fixed by default so successive snapshots show the same view
     var seed: UInt64 = 1
+    // offscreen modes default to the original palette; the window keeps to this one when given
+    var palette: Int?
 
     init(_ args: [String]) {
         var it = args.makeIterator()
@@ -28,6 +30,7 @@ struct Options {
             case "--time": time = it.next().flatMap(Double.init) ?? time
             case "--scale": scale = it.next().flatMap(Float.init) ?? scale
             case "--seed": seed = it.next().flatMap { UInt64($0) } ?? seed
+            case "--palette": palette = it.next().flatMap { Int($0) }.flatMap { Palette.all.indices.contains($0) ? $0 : nil }
             case "--size":
                 let parts = (it.next() ?? "").split(separator: "x").compactMap { Int($0) }
                 if parts.count == 2 { (width, height) = (parts[0], parts[1]) }
@@ -39,7 +42,7 @@ struct Options {
 
 func writeSnapshot(_ options: Options, to path: String) throws {
     guard let context = MetalContext.shared else { throw SetupError("metal unavailable") }
-    let renderer = Renderer(context: context, seed: options.seed)
+    let renderer = Renderer(context: context, seed: options.seed, palette: options.palette ?? 0)
     renderer.resize(width: options.width, height: options.height, pixelScale: options.scale)
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
         pixelFormat: Tuning.colourFormat, width: options.width, height: options.height, mipmapped: false)
@@ -96,7 +99,7 @@ func reportGPUTime(renderer: Renderer, context: MetalContext, target: MTLTexture
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSOpenSavePanelDelegate {
     private var window: NSWindow?
-    private var seed = UInt64.random(in: .min ... .max)
+    private var seed = randomSeed()
     private var recording = RecordSettings(seed: 0, duration: 60, width: 2880, height: 1800, scale: 2)
     private var recordFields: (seed: NSTextField, duration: NSTextField, width: NSTextField, height: NSTextField)?
     private var isRecording = false
@@ -155,11 +158,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         window.contentView = view
         window.title = "Nebula"
         view.startAnimation()
-        print("seed: \(seed)")
+        print("seed: \(seed), palette: \(Palette.index(seed: seed))")
     }
 
     @objc private func newFlight(_ sender: Any?) {
-        seed = .random(in: .min ... .max)
+        seed = randomSeed()
         startFlight()
     }
 
@@ -253,6 +256,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 }
 
 let options = Options(Array(CommandLine.arguments.dropFirst()))
+
+func randomSeed() -> UInt64 {
+    while true {
+        let seed = UInt64.random(in: .min ... .max)
+        if options.palette.map({ Palette.index(seed: seed) == $0 }) ?? true { return seed }
+    }
+}
 if let path = options.snapshot {
     do {
         try writeSnapshot(options, to: path)

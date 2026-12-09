@@ -16,6 +16,15 @@ struct Uniforms {
     var motion: SIMD4<Float>          // xyz camera displacement since last frame, w weight of the new frame
     var jitter: SIMD4<Float>          // xy nebula ray offset in nebula pixels, zw history width, height
     var pocket: SIMD4<Float>          // xyz camera offset from the pocket centre (unwrapped), w radius
+    var shellA: SIMD4<Float>          // palette colours in xyz
+    var shellB: SIMD4<Float>
+    var shellHighlight: SIMD4<Float>
+    var filigreeA: SIMD4<Float>
+    var filigreeB: SIMD4<Float>
+    var filigreeHighlight: SIMD4<Float>
+    var haze: SIMD4<Float>
+    var backdropA: SIMD4<Float>
+    var backdropB: SIMD4<Float>
 }
 
 struct BloomStep {

@@ -2,7 +2,8 @@
 
 ## v5
 
-- Internal changes to support recording videos of the flight; the screensaver itself is unchanged.
+- Each flight now picks one of five colour palettes: the original blue and gold, teal and gold, crimson and cyan, amber and electric blue, or green and magenta.
+- Internal changes to support recording videos of the flight.
 
 ## v4
 

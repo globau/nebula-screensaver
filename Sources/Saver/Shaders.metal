@@ -22,6 +22,15 @@ struct Uniforms {
     float4 motion;          // xyz camera displacement since last frame, w weight of the new frame
     float4 jitter;          // xy nebula ray offset in nebula pixels, zw history width, height
     float4 pocket;          // xyz camera offset from the pocket centre (unwrapped), w radius
+    float4 shellA;          // palette colours in xyz
+    float4 shellB;
+    float4 shellHighlight;
+    float4 filigreeA;
+    float4 filigreeB;
+    float4 filigreeHighlight;
+    float4 haze;
+    float4 backdropA;
+    float4 backdropB;
 };
 
 struct BloomStep {
@@ -173,9 +182,9 @@ struct NebulaOut {
 constant float nebulaFar = 1.0e4;
 
 // a very faint glow at infinity so the darkest areas are not flat black
-static float3 backdrop(float3 dir, texture3d<float> noise) {
+static float3 backdrop(float3 dir, texture3d<float> noise, constant Uniforms &u) {
     float2 a = noise.sample(noiseSampler, dir * 0.45 + 0.2).rg;
-    return float3(0.0012, 0.0010, 0.0025) * (0.3 + a.x) + float3(0.004, 0.0006, 0.0008) * smoothstep(0.4, 0.9, a.y);
+    return u.backdropA.xyz * (0.3 + a.x) + u.backdropB.xyz * smoothstep(0.4, 0.9, a.y);
 }
 
 static float erfApprox(float x) {
@@ -277,12 +286,6 @@ fragment NebulaOut nebulaFragment(FullscreenOut in [[stage_in]],
     float along = dot(pocket, dir), excess = dot(pocket, pocket) - inner * inner;
     if (excess < 0) t = max(t, -along + sqrt(along * along - excess));
 
-    const float3 shellBlue = float3(0.22, 0.48, 1.00);
-    const float3 shellCyan = float3(0.45, 0.80, 1.00);
-    const float3 gold = float3(1.00, 0.62, 0.12);
-    const float3 ember = float3(1.00, 0.26, 0.07);
-    const float3 hydrogen = float3(1.00, 0.10, 0.06);
-
     float3 colour = 0;
     float transmittance = 1;
     float depthSum = 0, depthWeight = 0;
@@ -299,14 +302,14 @@ fragment NebulaOut nebulaFragment(FullscreenOut in [[stage_in]],
 
         // large layered shells, blue oxygen emission, everywhere but uneven
         float shellMask = mix(0.15, 1.0, smoothstep(0.35, 0.7, next.region.y)) * mix(0.3, 1.5, next.detail.x);
-        float3 shellColour = mix(shellBlue, shellCyan, smoothstep(0.3, 0.7, next.warp.x));
+        float3 shellColour = mix(u.shellA.xyz, u.shellB.xyz, smoothstep(0.3, 0.7, next.warp.x));
         if (!groupMissed(last.shell, next.shell, shells, shellCount, footprint)) {
             for (int k = 0; k < shellCount; k++) {
                 constant Sheet &s = shells[k];
                 float w = max(s.width, footprint);
                 float c = crossing((last.shell.value - s.level) / last.shell.gradient,
                                    (next.shell.value - s.level) / next.shell.gradient, w, len);
-                gained += mix(shellColour, float3(0.75, 0.88, 1.0), 0.2 * s.width / w) * c * s.brightness;
+                gained += mix(shellColour, u.shellHighlight.xyz, 0.2 * s.width / w) * c * s.brightness;
             }
             gained *= shellMask * next.shell.limb;
         }
@@ -315,21 +318,21 @@ fragment NebulaOut nebulaFragment(FullscreenOut in [[stage_in]],
         // both ends need the field; a patch's entry step is skipped, where the mask is near zero
         if (inFiligreePatch(last) && inFiligreePatch(next) && !groupMissed(last.filigree, next.filigree, filigree, filigreeCount, footprint)) {
             float filigreeMask = smoothstep(0.52, 0.75, next.region.x) * (0.4 + next.detail.x);
-            float3 filigreeColour = mix(ember, gold, smoothstep(0.35, 0.65, next.detail.y));
+            float3 filigreeColour = mix(u.filigreeA.xyz, u.filigreeB.xyz, smoothstep(0.35, 0.65, next.detail.y));
             float3 fil = 0;
             for (int k = 0; k < filigreeCount; k++) {
                 constant Sheet &s = filigree[k];
                 float w = max(s.width, footprint);
                 float c = crossing((last.filigree.value - s.level) / last.filigree.gradient,
                                    (next.filigree.value - s.level) / next.filigree.gradient, w, len);
-                fil += mix(filigreeColour, float3(1.0, 0.8, 0.45), 0.2 * s.width / w) * c * s.brightness;
+                fil += mix(filigreeColour, u.filigreeHighlight.xyz, 0.2 * s.width / w) * c * s.brightness;
             }
             gained += fil * filigreeMask * next.filigree.limb;
         }
 
         // diffuse hydrogen glow and dust
         float haze = smoothstep(0.3, 0.85, next.region.x) * smoothstep(0.25, 0.85, next.warp.y);
-        gained += hydrogen * haze * haze * 0.0018 * len;
+        gained += u.haze.xyz * haze * haze * 0.0018 * len;
         float dust = 0.02 * smoothstep(0.55, 0.8, next.warp.y) * smoothstep(0.3, 0.6, next.region.y);
 
         // the pocket: empty inside, the nebula rising past its wall with a brightened rim, like
@@ -351,7 +354,7 @@ fragment NebulaOut nebulaFragment(FullscreenOut in [[stage_in]],
     }
 
     NebulaOut o;
-    o.colour = float4(colour + backdrop(dir, noise) * transmittance, 1);
+    o.colour = float4(colour + backdrop(dir, noise, u) * transmittance, 1);
     o.depth = depthWeight > 1e-5 ? depthSum / depthWeight : nebulaFar;
     return o;
 }

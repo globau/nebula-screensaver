@@ -38,11 +38,13 @@ final class Renderer {
     private var pixelScale: Float = 1
     private var frame: UInt32 = 0
     private let pocketCentre: SIMD3<Double>
+    private let palette: Palette
 
     var hasRenderTargets: Bool { targets != nil }
 
-    init(context: MetalContext, seed: UInt64) {
+    init(context: MetalContext, seed: UInt64, palette: Int? = nil) {
         self.context = context
+        self.palette = Palette.all[palette ?? Palette.index(seed: seed)]
         camera = Camera(seed: seed)
         pocketCentre = camera.worldPosition - camera.basis.forward * Tuning.pocketOffset
     }
@@ -173,6 +175,7 @@ final class Renderer {
 
     private func makeUniforms(_ targets: Targets, view: View) -> Uniforms {
         func pack(_ v: SIMD3<Double>, _ w: Double) -> SIMD4<Float> { SIMD4(SIMD3<Float>(v), Float(w)) }
+        func pack(_ c: SIMD3<Float>) -> SIMD4<Float> { SIMD4(c, 0) }
         let last = previous ?? view
         return Uniforms(
             camera: pack(camera.position, camera.time),
@@ -189,7 +192,11 @@ final class Renderer {
             motion: pack(view.position - last.position, Double(Tuning.temporalBlend)),
             jitter: SIMD4(Self.halton(Int(frame % 16) + 1, 2) - 0.5, Self.halton(Int(frame % 16) + 1, 3) - 0.5,
                           Float(targets.history[0].width), Float(targets.history[0].height)),
-            pocket: pack(view.position - pocketCentre, Tuning.pocketRadius))
+            pocket: pack(view.position - pocketCentre, Tuning.pocketRadius),
+            shellA: pack(palette.shellA), shellB: pack(palette.shellB), shellHighlight: pack(palette.shellHighlight),
+            filigreeA: pack(palette.filigreeA), filigreeB: pack(palette.filigreeB),
+            filigreeHighlight: pack(palette.filigreeHighlight), haze: pack(palette.haze),
+            backdropA: pack(palette.backdropA), backdropB: pack(palette.backdropB))
     }
 
     private static func halton(_ index: Int, _ base: Int) -> Float {

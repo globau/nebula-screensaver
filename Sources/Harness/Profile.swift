@@ -8,7 +8,7 @@ func runProfile(_ options: Options, directory: URL) throws {
         throw SetupError("profile requires positive size, scale and duration, and time >= warmup >= 0")
     }
     guard let context = MetalContext.shared else { throw SetupError("metal unavailable") }
-    let renderer = Renderer(context: context, seed: options.seed)
+    let renderer = Renderer(context: context, seed: options.seed, palette: options.palette ?? 0)
     renderer.resize(width: options.width, height: options.height, pixelScale: options.scale)
     guard renderer.hasRenderTargets else { throw SetupError("profile render target allocation failed") }
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
